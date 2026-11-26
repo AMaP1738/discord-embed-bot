@@ -9,33 +9,24 @@ from discord.ext import commands
 from dotenv import load_dotenv
 import yt_dlp
 
-# Loads local .env when testing on your PC; Koyeb injects DISCORD_TOKEN via environment variables
 load_dotenv(Path(__file__).with_name(".env"))
 TOKEN = os.getenv("DISCORD_TOKEN")
 if not TOKEN:
     raise RuntimeError("DISCORD_TOKEN not found in environment variables or .env file.")
 
-# Capped at 10 MB so ffmpeg merges never exceed Koyeb's 512 MB RAM limit
 MAX_BYTES = 10 * 1024 * 1024
 
-# Matches twitter.com, x.com, mobile.x.com, instagram.com, and bsky.app
 URL_PATTERN = re.compile(
     r"https?://(?:www\.|mobile\.)?(?:twitter\.com|x\.com|instagram\.com|bsky\.app)/\S+"
 )
 
 PROXY_REPLACEMENTS = [
-    (r"https?://(?:www\.|mobile\.)?(?:twitter|x)\.com/", "https://fxtwitter.com"),
+    (r"https?://(?:www\.|mobile\.)?twitter\.com/", "https://fxtwitter.com"),
+    (r"https?://(?:www\.|mobile\.)?x\.com/", "https://fixupx.com"),
     (r"https?://(?:www\.)?instagram\.com/", "https://kkinstagram.com"),
     (r"https?://(?:www\.)?bsky\.app/", "https://fxbsky.app"),
 ]
 
-def rewrite_to_proxy(url: str) -> str:
-    """Strips tracking parameters and rewrites a URL to its embed proxy domain."""
-    clean_url = url.split("?")[0]
-    for pattern, replacement in PROXY_REPLACEMENTS:
-        if re.match(pattern, clean_url):
-            return re.sub(pattern, replacement, clean_url)
-    return clean_url
 
 class EmbedBot(commands.Bot):
     def __init__(self):
@@ -44,7 +35,6 @@ class EmbedBot(commands.Bot):
         super().__init__(command_prefix="!", intents=intents)
 
     async def setup_hook(self):
-        # Start lightweight HTTP server so Koyeb's health check passes 24/7
         self.loop.create_task(self.start_health_server())
 
     async def start_health_server(self):
@@ -62,27 +52,25 @@ bot = EmbedBot()
 
 
 def get_platform_style(url: str) -> tuple[str, discord.Color]:
-    """Returns the platform name and brand sidebar color for a given URL."""
     lower = url.lower()
     if "twitter.com" in lower or "x.com" in lower:
-        return "X / Twitter", discord.Color.from_rgb(29, 161, 242)   # #1DA1F2
+        return "X / Twitter", discord.Color.from_rgb(29, 161, 242)
     if "instagram.com" in lower:
-        return "Instagram", discord.Color.from_rgb(225, 48, 108)    # #E1306C
+        return "Instagram", discord.Color.from_rgb(225, 48, 108)
     if "bsky.app" in lower:
-        return "Bluesky", discord.Color.from_rgb(0, 133, 255)       # #0085FF
+        return "Bluesky", discord.Color.from_rgb(0, 133, 255)
     return "Social Media", discord.Color.blurple()
 
 
 def rewrite_to_proxy(url: str) -> str:
-    """Rewrites a social media URL to its embed-friendly proxy domain."""
+    clean_url = url.split("?")[0]
     for pattern, replacement in PROXY_REPLACEMENTS:
-        if re.match(pattern, url):
-            return re.sub(pattern, replacement, url)
-    return url
+        if re.match(pattern, clean_url):
+            return re.sub(pattern, replacement, clean_url)
+    return clean_url
 
 
 def download_video(url: str, output_dir: str, max_bytes: int) -> dict | None:
-    """Downloads a video and extracts its caption and author metadata."""
     max_mb = max(1, max_bytes // (1024 * 1024))
 
     ydl_opts = {
@@ -116,7 +104,7 @@ def download_video(url: str, output_dir: str, max_bytes: int) -> dict | None:
             "path": final_path,
             "caption": caption,
             "author": author,
-            "url": url,
+            "url": url.split("?")[0],
         }
 
 
@@ -176,4 +164,3 @@ async def on_message(message: discord.Message):
 
 
 bot.run(TOKEN)
-1
