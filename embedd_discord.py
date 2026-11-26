@@ -29,7 +29,6 @@ PROXY_REPLACEMENTS = [
     (r"https?://(?:www\.)?bsky\.app/", "https://fxbsky.app"),
 ]
 
-
 def rewrite_to_proxy(url: str) -> str:
     """Strips tracking parameters and rewrites a URL to its embed proxy domain."""
     clean_url = url.split("?")[0]
