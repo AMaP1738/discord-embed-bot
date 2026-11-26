@@ -3,19 +3,20 @@ import os
 from pathlib import Path
 import re
 import tempfile
+from aiohttp import web
 import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 import yt_dlp
 
+# Loads local .env when testing on your PC; Koyeb injects DISCORD_TOKEN via environment variables
 load_dotenv(Path(__file__).with_name(".env"))
 TOKEN = os.getenv("DISCORD_TOKEN")
 if not TOKEN:
-    raise RuntimeError("DISCORD_TOKEN not found in .env file.")
+    raise RuntimeError("DISCORD_TOKEN not found in environment variables or .env file.")
 
-intents = discord.Intents.default()
-intents.message_content = True
-bot = commands.Bot(command_prefix="!", intents=intents)
+# Capped at 10 MB so ffmpeg merges never exceed Koyeb's 512 MB RAM limit
+MAX_BYTES = 10 * 1024 * 1024
 
 URL_PATTERN = re.compile(
     r"https?://(?:www\.)?(?:twitter\.com|x\.com|instagram\.com|bsky\.app)/\S+"
@@ -23,9 +24,33 @@ URL_PATTERN = re.compile(
 
 PROXY_REPLACEMENTS = [
     (r"https?://(?:www\.)?(?:twitter|x)\.com/", "https://fxtwitter.com"),
-    (r"https?://(?:www\.)?instagram\.com/", "https://ddinstagram.com"),
+    (r"https?://(?:www\.)?instagram\.com/", "https://kkinstagram.com"),
     (r"https?://(?:www\.)?bsky\.app/", "https://fxbsky.app"),
 ]
+
+
+class EmbedBot(commands.Bot):
+    def __init__(self):
+        intents = discord.Intents.default()
+        intents.message_content = True
+        super().__init__(command_prefix="!", intents=intents)
+
+    async def setup_hook(self):
+        # Start lightweight HTTP server so Koyeb's health check passes 24/7
+        self.loop.create_task(self.start_health_server())
+
+    async def start_health_server(self):
+        app = web.Application()
+        app.router.add_get("/", lambda request: web.Response(text="Bot is running"))
+        runner = web.AppRunner(app)
+        await runner.setup()
+        port = int(os.getenv("PORT", 8000))
+        site = web.TCPSite(runner, "0.0.0.0", port)
+        await site.start()
+        print(f"Health check server listening on port {port}")
+
+
+bot = EmbedBot()
 
 
 def get_platform_style(url: str) -> tuple[str, discord.Color]:
@@ -100,7 +125,8 @@ async def on_message(message: discord.Message):
     match = URL_PATTERN.search(message.content)
     if match:
         url = match.group(0)
-        max_bytes = message.guild.filesize_limit if message.guild else 10 * 1024 * 1024
+        guild_limit = message.guild.filesize_limit if message.guild else MAX_BYTES
+        effective_max = min(MAX_BYTES, guild_limit)
         platform_name, embed_color = get_platform_style(url)
 
         async with message.channel.typing():
@@ -108,7 +134,7 @@ async def on_message(message: discord.Message):
                 result = None
                 try:
                     result = await asyncio.to_thread(
-                        download_video, url, tmpdir, max_bytes
+                        download_video, url, tmpdir, effective_max
                     )
                 except yt_dlp.utils.DownloadError:
                     result = None
@@ -116,7 +142,7 @@ async def on_message(message: discord.Message):
                 if (
                     result
                     and os.path.exists(result["path"])
-                    and os.path.getsize(result["path"]) <= max_bytes
+                    and os.path.getsize(result["path"]) <= effective_max
                 ):
                     await message.edit(suppress=True)
 
@@ -141,20 +167,5 @@ async def on_message(message: discord.Message):
     await bot.process_commands(message)
 
 
-from aiohttp import web
-
-async def start_health_server():
-    app = web.Application()
-    app.router.add_get("/", lambda request: web.Response(text="Bot is running"))
-    runner = web.AppRunner(app)
-    await runner.setup()
-    port = int(os.getenv("PORT", 8000))
-    site = web.TCPSite(runner, "0.0.0.0", port)
-    await site.start()
-
-@bot.event
-async def setup_hook():
-    bot.loop.create_task(start_health_server())
-
-
 bot.run(TOKEN)
+1
