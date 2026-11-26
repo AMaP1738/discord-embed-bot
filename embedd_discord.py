@@ -18,16 +18,25 @@ if not TOKEN:
 # Capped at 10 MB so ffmpeg merges never exceed Koyeb's 512 MB RAM limit
 MAX_BYTES = 10 * 1024 * 1024
 
+# Matches twitter.com, x.com, mobile.x.com, instagram.com, and bsky.app
 URL_PATTERN = re.compile(
-    r"https?://(?:www\.)?(?:twitter\.com|x\.com|instagram\.com|bsky\.app)/\S+"
+    r"https?://(?:www\.|mobile\.)?(?:twitter\.com|x\.com|instagram\.com|bsky\.app)/\S+"
 )
 
 PROXY_REPLACEMENTS = [
-    (r"https?://(?:www\.)?(?:twitter|x)\.com/", "https://fxtwitter.com"),
+    (r"https?://(?:www\.|mobile\.)?(?:twitter|x)\.com/", "https://fxtwitter.com"),
     (r"https?://(?:www\.)?instagram\.com/", "https://kkinstagram.com"),
     (r"https?://(?:www\.)?bsky\.app/", "https://fxbsky.app"),
 ]
 
+
+def rewrite_to_proxy(url: str) -> str:
+    """Strips tracking parameters and rewrites a URL to its embed proxy domain."""
+    clean_url = url.split("?")[0]
+    for pattern, replacement in PROXY_REPLACEMENTS:
+        if re.match(pattern, clean_url):
+            return re.sub(pattern, replacement, clean_url)
+    return clean_url
 
 class EmbedBot(commands.Bot):
     def __init__(self):
