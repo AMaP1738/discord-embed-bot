@@ -164,14 +164,14 @@ async def on_message(message: discord.Message):
     await bot.process_commands(message)
 
 
-
-while True:
-    try:
-        bot.run(TOKEN)
-    except discord.HTTPException as e:
-        if e.status == 429:
-            print("Rate limited by Discord (429). Waiting 5 minutes before retrying...")
-            time.sleep(300)
-        else:
-            raise
-
+def run_bot():
+    while True:
+        bot = create_bot()  # Creates a fresh EmbedBot + aiohttp session each attempt
+        try:
+            bot.run(TOKEN)
+        except discord.HTTPException as e:
+            if e.status == 429:
+                print("Rate limited by Discord (429). Waiting 5 minutes before retrying...")
+                time.sleep(300)
+            else:
+                raise
