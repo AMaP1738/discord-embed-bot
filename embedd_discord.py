@@ -23,10 +23,10 @@ URL_PATTERN = re.compile(
 )
 
 PROXY_REPLACEMENTS = [
-    (r"https?://(?:www\.|mobile\.)?twitter\.com/", "https://fxtwitter.com"),
-    (r"https?://(?:www\.|mobile\.)?x\.com/", "https://fixupx.com"),
-    (r"https?://(?:www\.)?instagram\.com/", "https://kkinstagram.com"),
-    (r"https?://(?:www\.)?bsky\.app/", "https://fxbsky.app"),
+    (r"https?://(?:www\.|mobile\.)?twitter\.com/", "https://fxtwitter.com/"),
+    (r"https?://(?:www\.|mobile\.)?x\.com/", "https://fixupx.com/"),
+    (r"https?://(?:www\.)?instagram\.com/", "https://kkinstagram.com/"),
+    (r"https?://(?:www\.)?bsky\.app/", "https://fxbsky.app/"),
 ]
 
 
