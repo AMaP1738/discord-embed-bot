@@ -8,6 +8,7 @@ import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 import yt_dlp
+import time
 
 load_dotenv(Path(__file__).with_name(".env"))
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -163,4 +164,14 @@ async def on_message(message: discord.Message):
     await bot.process_commands(message)
 
 
-bot.run(TOKEN)
+
+while True:
+    try:
+        bot.run(TOKEN)
+    except discord.HTTPException as e:
+        if e.status == 429:
+            print("Rate limited by Discord (429). Waiting 5 minutes before retrying...")
+            time.sleep(300)
+        else:
+            raise
+
