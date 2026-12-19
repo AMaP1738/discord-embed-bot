@@ -22,10 +22,10 @@ URL_PATTERN = re.compile(
 )
 
 PLATFORM_PROXIES = {
-    "twitter": ["https://fxtwitter.com", "https://vxtwitter.com", "https://twittpr.com"],
-    "x": ["https://fixupx.com", "https://fxtwitter.com", "https://vxtwitter.com"],
-    "instagram": ["https://kkinstagram.com", "https://vxinstagram.com", "https://instagramez.com", "https://eeinstagram.com"],
-    "bsky": ["https://fxbsky.app", "https://vixbluesky.com"],
+    "twitter": ["https://fxtwitter.com/", "https://vxtwitter.com/", "https://twittpr.com/"],
+    "x": ["https://fixupx.com/", "https://fxtwitter.com/", "https://vxtwitter.com/"],
+    "instagram": ["https://kkinstagram.com/", "https://vxinstagram.com/", "https://instagramez.com/", "https://eeinstagram.com/"],
+    "bsky": ["https://fxbsky.app/", "https://vixbluesky.com/"],
 }
 
 PROXY_REPLACEMENTS = [
@@ -50,7 +50,7 @@ class EmbedBot(commands.Bot):
 
     async def setup_hook(self):
         self.loop.create_task(self.start_health_server())
-        await self.tree.sync()
+        self.add_view(RetryEmbedView())
 
     async def start_health_server(self):
         app = web.Application()
@@ -99,14 +99,14 @@ async def get_channel_webhook(channel: discord.TextChannel) -> discord.Webhook |
         return None
 
 
-async def update_target_message(msg: discord.Message, new_content: str) -> bool:
+async def update_target_message(msg: discord.Message, new_content: str, view: discord.ui.View | None = None) -> bool:
     if msg.webhook_id and isinstance(msg.channel, discord.TextChannel):
         wh = await get_channel_webhook(msg.channel)
         if not wh:
             return False
-        await wh.edit_message(msg.id, content=new_content)
+        await wh.edit_message(msg.id, content=new_content, view=view)
         return True
-    await msg.edit(content=new_content)
+    await msg.edit(content=new_content, view=view)
     return True
 
 
@@ -146,35 +146,57 @@ class EditEmbedModal(discord.ui.Modal, title="Edit Embed Link"):
     async def on_submit(self, interaction: discord.Interaction):
         updated_url = self.new_url.value.strip()
         clean_lines = [l for l in self.target_message.content.splitlines() if not l.startswith("⚠️ Embed preview failed")]
-        updated_content = "\n".join(clean_lines).replace(self.old_url, updated_url, 1)
+        base_body = "\n".join(clean_lines).replace(self.old_url, updated_url, 1)
 
-        if not await update_target_message(self.target_message, updated_content):
-            await interaction.response.send_message("Missing Manage Webhooks permission.", ephemeral=True)
-            return
-
-        await interaction.response.send_message(f"Updated embed link to `{updated_url}`", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        await update_target_message(self.target_message, base_body, view=RetryEmbedView())
         await asyncio.sleep(4)
         refreshed = await self.target_message.channel.fetch_message(self.target_message.id)
-        if not refreshed.embeds:
-            warning = "⚠️ Embed preview failed to load — right-click -> **Apps** -> **Fix / Retry Embed** to try another proxy."
-            if warning not in refreshed.content:
-                await update_target_message(refreshed, f"{refreshed.content}\n{warning}")
+        if refreshed.embeds:
+            await update_target_message(refreshed, base_body, view=None)
+        else:
+            warning = f"⚠️ Embed preview failed to load (`{updated_url}`) — click a button below to try another proxy."
+            await update_target_message(refreshed, f"{base_body}\n{warning}", view=RetryEmbedView())
+
+
+class RetryEmbedView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="🔄 Next Proxy", style=discord.ButtonStyle.secondary, custom_id="embed_next_proxy")
+    async def next_proxy(self, interaction: discord.Interaction, button: discord.ui.Button):
+        msg = interaction.message
+        url_match = re.search(r"https?://\S+", msg.content)
+        if not url_match:
+            await interaction.response.send_message("No URL found in message.", ephemeral=True)
+            return
+
+        old_url = url_match.group(0).rstrip("`)")
+        new_url = cycle_proxy_domain(old_url) or old_url
+        clean_lines = [l for l in msg.content.splitlines() if not l.startswith("⚠️ Embed preview failed")]
+        base_body = "\n".join(clean_lines).replace(old_url, new_url, 1)
+
+        await interaction.response.defer()
+        await update_target_message(msg, base_body, view=self)
+        await asyncio.sleep(4)
+        refreshed = await msg.channel.fetch_message(msg.id)
+        if refreshed.embeds:
+            await update_target_message(refreshed, base_body, view=None)
+        else:
+            warning = f"⚠️ Embed preview failed to load (`{new_url}`) — click a button below to try another proxy."
+            await update_target_message(refreshed, f"{base_body}\n{warning}", view=self)
+
+    @discord.ui.button(label="✏️ Edit Link", style=discord.ButtonStyle.secondary, custom_id="embed_edit_link")
+    async def edit_link(self, interaction: discord.Interaction, button: discord.ui.Button):
+        url_match = re.search(r"https?://\S+", interaction.message.content)
+        if not url_match:
+            await interaction.response.send_message("No URL found in message.", ephemeral=True)
+            return
+        await interaction.response.send_modal(EditEmbedModal(interaction.message, url_match.group(0).rstrip("`)")))
 
 
 def create_bot() -> EmbedBot:
     bot = EmbedBot()
-
-    @bot.tree.context_menu(name="Fix / Retry Embed")
-    async def fix_retry_embed(interaction: discord.Interaction, message: discord.Message):
-        is_ours = message.author.id == bot.user.id or (message.webhook_id is not None and any(d in message.content for d in ALL_PROXY_DOMAINS))
-        if not is_ours:
-            await interaction.response.send_message("Select a message posted by the embed bot.", ephemeral=True)
-            return
-        url_match = re.search(r"https?://\S+", message.content)
-        if not url_match:
-            await interaction.response.send_message("No URL found in that message to edit.", ephemeral=True)
-            return
-        await interaction.response.send_modal(EditEmbedModal(message, url_match.group(0)))
 
     @bot.event
     async def on_ready():
@@ -231,8 +253,8 @@ def create_bot() -> EmbedBot:
                             await asyncio.sleep(4)
                             refreshed = await message.channel.fetch_message(sent_msg.id)
                             if not refreshed.embeds:
-                                warning = f"⚠️ Embed preview failed to load (`{proxy_url}`) — right-click -> **Apps** -> **Fix / Retry Embed** to try another proxy."
-                                await update_target_message(refreshed, f"{body}\n{warning}")
+                                warning = f"⚠️ Embed preview failed to load (`{proxy_url}`) — click a button below to try another proxy."
+                                await update_target_message(refreshed, f"{body}\n{warning}", view=RetryEmbedView())
 
         await bot.process_commands(message)
 
